@@ -13,6 +13,7 @@ find "$script_dir" -name '.git' -prune -o -type f ! -name 'cleanup.sh'  \
 			 ! -name 'checkin.py'  \
 			 ! -name 'checkout.py' \
 			 ! -name 'misc.py'	   \
+			 ! -name 'program.py'  \
 			 ! -name '_vitis.ps1'  \
 			 ! -name '_vitis.bat'  \
 			 ! -name '_vitis.sh'   \
