@@ -409,6 +409,29 @@ class Workspace:
                 return value["os"]
         return "standalone"
 
+    def getAppStdout(self,
+                     appname : str,
+                     filepath=""
+                     ) -> str:
+        """
+        @Description
+        Read the recorded BSP stdout peripheral for an application.
+
+        @Parameters
+        appname: app name, used for logging.
+        filepath: comp-settings.json path.
+
+        @Returns
+        Recorded stdout peripheral name, such as psu_uart_1, or "".
+        """
+        dJsonStruct = JSONDecoder().decode(open(filepath).read())
+        for key, value in dJsonStruct.items():
+            if key.startswith("USER_"):
+                continue
+            if isinstance(value, dict) and isinstance(value.get("stdout"), str) and value["stdout"] != "":
+                return value["stdout"]
+        return ""
+
     @contextmanager
     def _quietOutput(self):
         """
@@ -922,6 +945,37 @@ class Workspace:
         execution_time = time.time() - start_time
         LOGD(f"Hardware metadata extraction took {execution_time:.4f} seconds")
 
+    def _readPlatformStdout(self, app_names, hw_platforms, repo_root) -> None:
+        """
+        @Description
+        Record the BSP stdout peripheral requested by the apps on each platform.
+
+        @Parameters
+        app_names: application folder names under src.
+        hw_platforms: platform dict updated in place.
+        repo_root: absolute repository root.
+        """
+        for app_name in app_names:
+            comp_settings_path = (repo_root + sep + "src" + sep + app_name +
+                                  sep + Workspace.COMP_SETTINGS)
+            if not path.isfile(comp_settings_path):
+                continue
+            stdout_name = self.getAppStdout(app_name, filepath=comp_settings_path)
+            if stdout_name == "":
+                continue
+            requested_xsa = self.getAppPlatformXsa(app_name, filepath=comp_settings_path)
+            if requested_xsa != "":
+                requested_xsa_abs = self._normalizeXsaPathForCompare(
+                    path.join(repo_root, requested_xsa))
+                targets = [plt for xsa_path, plt in hw_platforms.items()
+                           if self._normalizeXsaPathForCompare(xsa_path) == requested_xsa_abs]
+            else:
+                targets = list(hw_platforms.values()) if len(hw_platforms) == 1 else []
+            for plt in targets:
+                plt["stdout"] = stdout_name
+                LOGD(f"Platform \"{plt['name']}\": BSP stdout \"{stdout_name}\" "
+                   f"requested by application \"{app_name}\"")
+
     def _findDomainCmakeCache(self, platform_dir, domain_name):
         """
         @Description
@@ -1245,6 +1299,13 @@ class Workspace:
             if proc_is_microblaze:
                 self._configureMicroblazeDomain(domain, domain_name)
 
+            if plt.get("stdout"):
+                self.setConfigDomain(
+                    domain,
+                    "os",
+                    standalone_stdin=plt["stdout"],
+                    standalone_stdout=plt["stdout"]
+                    )
         self.quietBuild(platform.build, f"platform \"{name}\"")
 
         if arch == "zynquplus":
@@ -1740,6 +1801,7 @@ class Workspace:
             outputStack.enter_context(self._quietOutput())
             app_names, hw_platforms = self._discoverAppsAndPlatforms(repo_root + f"{sep}src")
             self._extractPlatformMetadata(hw_platforms)
+            self._readPlatformStdout(app_names, hw_platforms, repo_root)
 
             if selective:
                 known_platform_names = {plt["name"] for plt in hw_platforms.values()}
