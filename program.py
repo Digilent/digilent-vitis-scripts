@@ -305,6 +305,11 @@ def load_plan(ws, args):
     if not elfs:
         raise Exception(f"No ELF to download in {launch}, use --elf")
     for elf in elfs:
+        # The build may name the ELF after the CMake target, not the launch.json name
+        if not path.isfile(elf["file"]):
+            built = glob.glob(path.join(path.dirname(elf["file"]), "*.elf"))
+            if len(built) == 1:
+                elf["file"] = built[0]
         if args.stop_at_entry:
             elf["stop"] = True
     return {
